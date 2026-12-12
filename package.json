@@ -1,0 +1,24 @@
+{
+  "name": "lancast",
+  "version": "1.0.0",
+  "description": "Cast your PC screen to a TV browser over the same WiFi (MJPEG over HTTP)",
+  "homepage": "https://github.com/anubhavshavaran/lancast#readme",
+  "bugs": {
+    "url": "https://github.com/anubhavshavaran/lancast/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/anubhavshavaran/lancast.git"
+  },
+  "type": "commonjs",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "start": "node server.js"
+  },
+  "optionalDependencies": {
+    "ffmpeg-static": "^5.2.0"
+  },
+  "license": "MIT",
+  "engines": { "node": ">=18" }
+}

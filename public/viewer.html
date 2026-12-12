@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LANcast</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
+  #screen { position: absolute; inset: 0; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; }
+  #hud {
+    position: absolute; left: 50%; bottom: 6%; transform: translateX(-50%);
+    padding: 12px 22px; border-radius: 10px;
+    background: rgba(20,20,20,.85); color: #eee;
+    font: 20px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    text-align: center; transition: opacity .6s; opacity: 1;
+  }
+  #hud.hidden { opacity: 0; }
+  #hud small { display: block; color: #9a9a9a; font-size: 15px; }
+</style>
+</head>
+<body>
+<img id="screen" alt="">
+<div id="hud">Connecting…<small>Press OK / Enter or tap for fullscreen</small></div>
+
+<script>
+// Written in plain ES5 on purpose: smart-TV browsers are often years out of date.
+(function () {
+  var img = document.getElementById("screen");
+  var hud = document.getElementById("hud");
+  var forcePoll = /[?&]mode=poll/.test(location.search);
+  var mode = forcePoll ? "poll" : "stream";
+  var hudTimer = null;
+  var online = true;
+  var pollRunning = false;
+
+  function showHud(text, sub, sticky) {
+    hud.innerHTML = text + (sub ? "<small>" + sub + "</small>" : "");
+    hud.className = "";
+    clearTimeout(hudTimer);
+    if (!sticky) hudTimer = setTimeout(function () { hud.className = "hidden"; }, 3500);
+  }
+
+  // --- stream mode: one long-lived MJPEG response ---
+  function startStream() {
+    img.onerror = function () {
+      showHud("Connection lost", "Reconnecting…", true);
+      setTimeout(startStream, 1500);
+    };
+    img.onload = function () {
+      showHud("Connected", "Press OK / Enter or tap for fullscreen");
+      img.onload = null;
+    };
+    img.src = "/stream?t=" + Date.now();
+
+    // Some TV browsers can't render multipart streams. If nothing shows up, switch to polling.
+    setTimeout(function () {
+      if (mode === "stream" && !img.naturalWidth) {
+        mode = "poll";
+        img.onerror = null;
+        img.src = "";
+        startPoll();
+      }
+    }, 5000);
+  }
+
+  // --- poll mode: fetch one frame at a time (works everywhere, a bit slower) ---
+  function startPoll() {
+    if (pollRunning) return;
+    pollRunning = true;
+    showHud("Connected (compatibility mode)", "Press OK / Enter or tap for fullscreen");
+    var loader = new Image();
+    function next() {
+      loader.src = "/frame.jpg?t=" + Date.now();
+    }
+    loader.onload = function () {
+      img.src = loader.src;
+      if (!online) { online = true; showHud("Reconnected"); }
+      next();
+    };
+    loader.onerror = function () {
+      online = false;
+      showHud("Connection lost", "Reconnecting…", true);
+      setTimeout(next, 1500);
+    };
+    next();
+  }
+
+  // --- health check: the multipart <img> doesn't always fire onerror when the PC goes away ---
+  setInterval(function () {
+    if (mode !== "stream") return;
+    var xhr = new XMLHttpRequest();
+    xhr.open("GET", "/status?t=" + Date.now(), true);
+    xhr.timeout = 3000;
+    xhr.onload = function () {
+      if (!online) { online = true; showHud("Reconnected"); startStream(); }
+    };
+    xhr.onerror = xhr.ontimeout = function () {
+      if (online) { online = false; showHud("Connection lost", "Waiting for your PC…", true); }
+    };
+    xhr.send();
+  }, 4000);
+
+  // --- fullscreen on tap / click / remote OK button ---
+  function toggleFullscreen() {
+    var d = document, el = d.documentElement;
+    var fsEl = d.fullscreenElement || d.webkitFullscreenElement || d.mozFullScreenElement || d.msFullscreenElement;
+    if (fsEl) {
+      (d.exitFullscreen || d.webkitExitFullscreen || d.mozCancelFullScreen || d.msExitFullscreen).call(d);
+    } else {
+      var req = el.requestFullscreen || el.webkitRequestFullscreen || el.mozRequestFullScreen || el.msRequestFullscreen;
+      if (req) req.call(el);
+    }
+  }
+  document.addEventListener("click", toggleFullscreen);
+  document.addEventListener("keydown", function (e) {
+    if (e.keyCode === 13 || e.key === "Enter" || e.key === "f") toggleFullscreen();
+  });
+
+  if (mode === "poll") startPoll(); else startStream();
+})();
+</script>
+</body>
+</html>
