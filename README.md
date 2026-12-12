@@ -70,6 +70,9 @@ Try `?mode=poll`. Some TV browsers don't support MJPEG streams.
 **Laggy or choppy**
 Lower `--width` and `--fps`, raise `--quality` number (e.g. 10). Use 5 GHz WiFi if both devices support it.
 
+**Black screen, or TV can't connect, when started from WSL**
+Run LANcast with Windows Node (PowerShell/cmd), not inside WSL. WSL's display is an empty virtual screen rather than your Windows desktop, and its `172.x` address isn't reachable from the TV. LANcast now refuses to start in WSL unless you pass `--input`.
+
 **Linux shows nothing**
 x11grab only works on X11. On Wayland, log in with an X11 session or use XWayland.
 

@@ -35,6 +35,28 @@ const QUALITY = Math.min(31, Math.max(2, int(args.quality, 6)));
 const CURSOR = !args["no-cursor"];
 const IDLE_STOP_MS = 5000; // stop capturing this long after the last viewer leaves
 
+// WSL looks like Linux, but its X display (WSLg) is an empty virtual screen, not the
+// Windows desktop, and its network is NAT'd so the TV can't reach it. Run on Windows instead.
+const IS_WSL = process.platform === "linux" &&
+  (!!process.env.WSL_DISTRO_NAME || /microsoft/i.test(os.release()));
+if (IS_WSL && !args.input) {
+  console.error(`
+  LANcast is running inside WSL, which can't cast your Windows screen:
+    - it would capture WSL's empty virtual display, not your Windows desktop (black screen)
+    - WSL's IP address isn't reachable from your TV
+
+  Run it from Windows instead, with Node 18+ for Windows, in PowerShell or cmd:
+    ${/^\/mnt\/[a-z]\//.test(__dirname)
+      ? "cd " + __dirname.replace(/^\/mnt\/([a-z])\//, (_, d) => d.toUpperCase() + ":\\").replace(/\//g, "\\")
+      : "copy this folder to a Windows drive (e.g. C:\\lancast, skip node_modules), then cd into it"}
+    npm install
+    npm start
+
+  (To capture a specific X display inside WSL anyway, pass --input, e.g. --input :0.0)
+`);
+  process.exit(1);
+}
+
 // ---------- ffmpeg ----------
 function findFfmpeg() {
   if (args.ffmpeg) return args.ffmpeg;
@@ -90,18 +112,22 @@ function startCapture() {
     "-c:v", "mjpeg", "-q:v", String(QUALITY),
     "-f", "image2pipe", "pipe:1",
   ];
-  ff = spawn(FFMPEG, ffArgs, { stdio: ["ignore", "pipe", "pipe"] });
+  const proc = spawn(FFMPEG, ffArgs, { stdio: ["ignore", "pipe", "pipe"] });
+  ff = proc;
   pending = Buffer.alloc(0);
   log(`capture started (${FPS} fps, max width ${WIDTH}px, quality ${QUALITY})`);
 
-  ff.stdout.on("data", onData);
-  ff.stderr.on("data", (d) => process.stderr.write(`[ffmpeg] ${d}`));
-  ff.on("error", (e) => {
+  // A stopped ffmpeg can still flush data or exit after a new one has started:
+  // ignore it, or its bytes corrupt the new stream and its exit orphans the new process.
+  proc.stdout.on("data", (d) => { if (ff === proc) onData(d); });
+  proc.stderr.on("data", (d) => process.stderr.write(`[ffmpeg] ${d}`));
+  proc.on("error", (e) => {
     console.error(`could not start ffmpeg: ${e.message}`);
-    ff = null;
+    if (ff === proc) ff = null;
   });
-  ff.on("exit", (code) => {
-    if (ff) log(`capture stopped (ffmpeg exit ${code})`);
+  proc.on("exit", (code) => {
+    if (ff !== proc) return;
+    log(`capture stopped (ffmpeg exit ${code})`);
     ff = null;
     // restart if viewers are still watching and ffmpeg died on its own
     if (code !== 0 && code !== null && clients.size > 0) setTimeout(startCapture, 2000);
