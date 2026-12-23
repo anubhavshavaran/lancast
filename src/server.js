@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// LANcast: cast your PC screen to any browser on the same WiFi.
-// PC side: ffmpeg grabs the screen -> JPEG frames -> MJPEG over HTTP.
-// TV side: open http://<pc-ip>:<port> in the TV browser.
 
-const http = require("http");
-const os = require("os");
-const fs = require("fs");
-const path = require("path");
-const { spawn, spawnSync } = require("child_process");
+import http from "node:http";
+import os from "node:os";
+import fs from "node:fs";
+import path from "node:path";
+import { spawn, spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // ---------- config ----------
 const args = parseArgs(process.argv.slice(2));
@@ -58,35 +58,35 @@ if (IS_WSL && !args.input) {
 }
 
 // ---------- ffmpeg ----------
-function findFfmpeg() {
+async function findFfmpeg() {
   if (args.ffmpeg) return args.ffmpeg;
   const probe = spawnSync("ffmpeg", ["-version"], { stdio: "ignore" });
   if (!probe.error && probe.status === 0) return "ffmpeg";
   try {
-    const bundled = require("ffmpeg-static");
+    const bundled = (await import("ffmpeg-static")).default;
     if (bundled && fs.existsSync(bundled)) return bundled;
-  } catch {}
+  } catch { }
   console.error(
     "ffmpeg not found. Run `npm install` (bundles ffmpeg) or install ffmpeg and add it to PATH."
   );
   process.exit(1);
 }
-const FFMPEG = findFfmpeg();
+const FFMPEG = await findFfmpeg();
 
 function captureArgs() {
   const fps = String(FPS);
   switch (process.platform) {
     case "win32":
       return ["-f", "gdigrab", "-framerate", fps, "-draw_mouse", CURSOR ? "1" : "0",
-              "-i", args.input || "desktop"];
+        "-i", args.input || "desktop"];
     case "darwin":
       // "1:none" = screen device 1, no audio. Run `ffmpeg -f avfoundation -list_devices true -i ""` to list.
       return ["-f", "avfoundation", "-framerate", fps, "-capture_cursor", CURSOR ? "1" : "0",
-              "-i", args.input || "1:none"];
+        "-i", args.input || "1:none"];
     default:
       // X11 only. Wayland sessions need XWayland or a different backend.
       return ["-f", "x11grab", "-framerate", fps, "-draw_mouse", CURSOR ? "1" : "0",
-              "-i", args.input || process.env.DISPLAY || ":0.0"];
+        "-i", args.input || process.env.DISPLAY || ":0.0"];
   }
 }
 
@@ -146,7 +146,7 @@ function stopCapture() {
 // 0xFFD9 can't occur inside JPEG scan data (0xFF is byte-stuffed), so this is safe.
 function onData(chunk) {
   pending = pending.length ? Buffer.concat([pending, chunk]) : chunk;
-  for (;;) {
+  for (; ;) {
     const start = pending.indexOf(SOI);
     if (start < 0) { pending = Buffer.alloc(0); return; }
     const end = pending.indexOf(EOI, start + 2);
@@ -196,7 +196,7 @@ function viewerLeft() {
 }
 
 // ---------- http ----------
-const viewerHtml = fs.readFileSync(path.join(__dirname, "public", "viewer.html"));
+const viewerHtml = fs.readFileSync(path.join(__dirname, "../public", "viewer.html"));
 const noCache = { "Cache-Control": "no-cache, no-store, must-revalidate", Pragma: "no-cache" };
 
 const server = http.createServer((req, res) => {
